@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="VN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MERRY CHRISTMAS - GIFTS & GOLD</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: 'Times New Roman', serif;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        #webcam-wrapper {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 120px;
+            height: 90px;
+            z-index: 20;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 215, 0, 0.5);
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
+            background: #000;
+            transform: scaleX(-1);
+        }
+
+        #webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        @media (max-width: 768px) {
+            #webcam-wrapper {
+                width: 90px;
+                height: 70px;
+                bottom: 15px;
+                left: 15px;
+            }
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 40px;
+            box-sizing: border-box;
+        }
+
+        #loader {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.8s ease-out;
+            cursor: pointer;
+        }
+
+        .loader-text {
+            color: #ffd700;
+            font-size: 14px;
+            letter-spacing: 4px;
+            margin-top: 20px;
+            text-transform: uppercase;
+            font-weight: 100;
+        }
+
+        .click-hint {
+            color: rgba(255, 215, 0, 0.5);
+            font-size: 10px;
+            margin-top: 10px;
+            letter-spacing: 2px;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 1px solid rgba(255, 215, 0, 0.2);
+            border-top: 1px solid #ffd700;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        h1 {
+            color: #fff;
+            font-size: 8vw;
+            margin: 0;
+            font-weight: 400;
+            letter-spacing: 4px;
+            text-shadow: 0 0 30px rgba(255, 215, 0, 0.7);
+            background: linear-gradient(to bottom, #fff, #ffe066);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-family: 'Cinzel', 'Times New Roman', serif;
+            opacity: 0.9;
+            text-align: center;
+            padding: 0 15px;
+        }
+
+        @media (min-width: 768px) {
+            h1 { font-size: 56px; letter-spacing: 6px; }
+        }
+    </style>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+                "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+            }
+        }
+    </script>
+</head>
+
+<body>
+
+    <audio id="bg-music" loop>
+        <source src="Feliz Navidad.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <div class="loader-text">Merry Christmas</div>
+        <div class="click-hint">Click anywhere to start with music</div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <h1>MERRY CHRISTMAS</h1>
+    </div>
+
+    <div id="webcam-wrapper">
+        <video id="webcam" autoplay playsinline></video>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+        import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+
+        let isMobile = window.innerWidth < 768;
+
+        const initialPhotos = [
+            "logoTP.png",
+            "logoTP.png",
+            "logoTP.png",
+            "logoTP.png",
+            "logoTP.png"
+        ];
+
+        const CONFIG = {
+            colors: {
+                bg: 0x000000,
+                brightGold: 0xffd700,
+                vibrantGreen: 0x00a844,
+                vibrantRed: 0xff2200,
+                scanWhite: 0xffffff
+            },
+            particles: {
+                // Giảm số lượng hạt một chút để mượt hơn
+                count: isMobile ? 1000 : 1500, 
+                dustCount: isMobile ? 800 : 1800,
+                treeHeight: isMobile ? 22 : 24,
+                treeRadius: isMobile ? 7 : 8
+            },
+            camera: { z: isMobile ? 60 : 50 }
+        };
+
+        const STATE = {
+            mode: 'TREE', focusTarget: null,
+            hand: { detected: false, x: 0, y: 0 },
+            rotation: { x: 0, y: 0 }
+        };
+
+        let scene, camera, renderer, composer, mainGroup, clock = new THREE.Clock();
+        let particleSystem = [], photoMeshGroup = new THREE.Group(), handLandmarker, video, candyTexture, leafTexture;
+        let scanLight, innerLight, spotGold; 
+
+        async function init() {
+            initThree();
+            setupEnvironment();
+            setupLights();
+            createTextures();
+            createParticles();
+            createDust();
+            setupPostProcessing();
+            loadDefaultPhotos();
+            await initMediaPipe();
+
+            const loader = document.getElementById('loader');
+            const music = document.getElementById('bg-music');
+
+            loader.addEventListener('click', () => {
+                music.play().catch(e => console.log("Audio play failed:", e));
+                loader.style.opacity = 0;
+                setTimeout(() => loader.remove(), 800);
+                animate();
+            });
+        }
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(CONFIG.colors.bg);
+            scene.fog = new THREE.FogExp2(CONFIG.colors.bg, 0.01);
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 0, CONFIG.camera.z);
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // Giảm nhẹ pixel ratio trên thiết bị màn hình quá nét để đỡ lag
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            renderer.toneMappingExposure = 2.4;
+            container.appendChild(renderer.domElement);
+            mainGroup = new THREE.Group();
+            scene.add(mainGroup);
+        }
+
+        function setupEnvironment() {
+            const pmremGenerator = new THREE.PMREMGenerator(renderer);
+            scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+        }
+
+        function setupLights() {
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4)); 
+            innerLight = new THREE.PointLight(0xffcc00, 3, 25);
+            innerLight.position.set(0, 5, 0);
+            mainGroup.add(innerLight);
+            spotGold = new THREE.SpotLight(0xffd700, 1500);
+            spotGold.position.set(30, 40, 40);
+            scene.add(spotGold);
+            scanLight = new THREE.SpotLight(CONFIG.colors.scanWhite, 2000, 100, Math.PI / 8, 0.5);
+            scanLight.position.set(-50, 10, 30);
+            scene.add(scanLight);
+        }
+
+        function setupPostProcessing() {
+            const renderScene = new RenderPass(scene, camera);
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.6, 0.4, 0.85);
+            bloomPass.threshold = 0.5; bloomPass.strength = 0.55; bloomPass.radius = 0.5;
+            composer = new EffectComposer(renderer);
+            composer.addPass(renderScene);
+            composer.addPass(bloomPass);
+        }
+
+        function createTextures() {
+            const loader = new THREE.TextureLoader();
+            candyTexture = loader.load('candy.png');
+            candyTexture.colorSpace = THREE.SRGBColorSpace;
+            leafTexture = loader.load('leaves1.png');
+            leafTexture.colorSpace = THREE.SRGBColorSpace;
+        }
+
+        class Particle {
+            constructor(mesh, type, isDust = false) {
+                this.mesh = mesh; this.type = type; this.isDust = isDust;
+                this.posTree = new THREE.Vector3();
+                this.posScatter = new THREE.Vector3();
+                this.posHeart = new THREE.Vector3();
+                this.baseScale = mesh.scale.x;
+
+                if (type === 'LEAF' || type === 'CANE' || type === 'GOLD_BOX') {
+                    this.mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+                }
+
+                const speedMult = (type === 'PHOTO') ? 0.3 : 2.0;
+                this.spinSpeed = new THREE.Vector3(
+                    (Math.random() - 0.5) * speedMult,
+                    (Math.random() - 0.5) * speedMult,
+                    (Math.random() - 0.5) * speedMult
+                );
+
+                this.calculatePositions();
+            }
+
+            calculatePositions() {
+                const h = CONFIG.particles.treeHeight;
+                let t = Math.pow(Math.random(), 0.8);
+                const y = (t * h) - (h / 2);
+                let rMax = Math.max(0.5, CONFIG.particles.treeRadius * (1.0 - t));
+                const angle = t * 50 * Math.PI + Math.random() * Math.PI;
+                const r = rMax * (0.8 + Math.random() * 0.4);
+                this.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+
+                let rScatter = this.isDust ? (12 + Math.random() * 20) : (10 + Math.random() * 15);
+                const theta = Math.random() * Math.PI * 2, phi = Math.acos(2 * Math.random() - 1);
+                this.posScatter.set(rScatter * Math.sin(phi) * Math.cos(theta), rScatter * Math.sin(phi) * Math.sin(theta), rScatter * Math.cos(phi));
+
+                const a = Math.random() * Math.PI * 2;
+                const heartScale = isMobile ? 0.38 : 0.8; 
+                
+                const xH = 16 * Math.pow(Math.sin(a), 3);
+                const yH = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+                const zH = (Math.random() - 0.5) * 5; 
+
+                this.posHeart.set(xH * heartScale, yH * heartScale, zH);
+            }
+
+            update(dt, mode, focusTargetMesh) {
+                let target = new THREE.Vector3();
+                if (mode === 'FOCUS' && this.mesh === focusTargetMesh) {
+                    const focusDistance = isMobile ? 22 : 25; 
+                    const centerWorld = new THREE.Vector3(0, 0, -focusDistance);
+                    centerWorld.applyQuaternion(camera.quaternion);
+                    centerWorld.add(camera.position);
+                    this.mesh.parent.worldToLocal(target.copy(centerWorld));
+                } else if (mode === 'SCATTER') {
+                    target.copy(this.posScatter);
+                } else if (mode === 'HEART') {
+                    target.copy(this.posHeart);
+                } else if (mode === 'FOCUS') {
+                    target.copy(this.posScatter);
+                } else {
+                    target.copy(this.posTree);
+                }
+
+                this.mesh.position.lerp(target, 3.8 * dt);
+
+                if (mode === 'FOCUS' && this.mesh === focusTargetMesh) {
+                    this.mesh.lookAt(camera.position);
+                } else if (mode === 'SCATTER' || mode === 'FOCUS' || mode === 'HEART') {
+                    this.mesh.rotation.x += this.spinSpeed.x * dt;
+                    this.mesh.rotation.y += this.spinSpeed.y * dt;
+                    this.mesh.rotation.z += this.spinSpeed.z * dt;
+                } else {
+                    if (this.type !== 'LEAF' && this.type !== 'CANE' && this.type !== 'GOLD_BOX') {
+                        this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, dt);
+                        this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, 0, dt);
+                    }
+                    this.mesh.rotation.y += 0.5 * dt;
+                }
+
+                let s = this.baseScale;
+                if (this.isDust) {
+                    s = (mode === 'TREE') ? 0 : this.baseScale;
+                } else if (mode === 'FOCUS') {
+                    if (this.mesh === focusTargetMesh) s = isMobile ? 3.5 : 5.0; 
+                    else s = this.baseScale; 
+                }
+                this.mesh.scale.lerp(new THREE.Vector3(s, s, s), 5 * dt);
+            }
+        }
+
+        function createParticles() {
+            const sphereGeo = new THREE.SphereGeometry(0.5, 12, 12), boxGeo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
+            const planeGeo = new THREE.PlaneGeometry(1.5, 1.5); 
+            
+            const goldMat = new THREE.MeshStandardMaterial({ color: CONFIG.colors.brightGold, metalness: 1.0, roughness: 0.1, emissive: 0x443300, emissiveIntensity: 0.3 });
+            const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xff0000, metalness: 0.2, roughness: 0.3 });
+            const leafMat = new THREE.MeshBasicMaterial({ map: leafTexture, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide });
+            const candyMat = new THREE.MeshBasicMaterial({ map: candyTexture, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide });
+            const redMat = new THREE.MeshPhysicalMaterial({ color: CONFIG.colors.vibrantRed, metalness: 0.3, roughness: 0.1, clearcoat: 1.0, emissive: 0x330000 });
+
+            for (let i = 0; i < CONFIG.particles.count; i++) {
+                const r = Math.random();
+                let mesh, type;
+                
+                if (r < 0.4) { 
+                    mesh = new THREE.Mesh(planeGeo, leafMat); 
+                    type = 'LEAF'; 
+                    mesh.scale.setScalar(0.7 + Math.random() * 0.6); 
+                }
+                else if (r < 0.7) { 
+                    const giftGroup = new THREE.Group();
+                    const box = new THREE.Mesh(boxGeo, goldMat);
+                    const ribbonV = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.57, 0.57), ribbonMat);
+                    const ribbonH = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.15, 0.57), ribbonMat);
+                    giftGroup.add(box, ribbonV, ribbonH);
+                    mesh = giftGroup; 
+                    type = 'GOLD_BOX'; 
+                    mesh.scale.setScalar(0.6 + Math.random() * 0.6); 
+                }
+                else if (r < 0.92) { 
+                    mesh = new THREE.Mesh(sphereGeo, goldMat); 
+                    type = 'GOLD_SPHERE'; 
+                    mesh.scale.setScalar(0.6 + Math.random() * 0.6); 
+                }
+                else if (r < 0.97) { 
+                    mesh = new THREE.Mesh(sphereGeo, redMat); 
+                    type = 'RED'; 
+                    mesh.scale.setScalar(0.4 + Math.random() * 0.5); 
+                }
+                else { 
+                    mesh = new THREE.Mesh(planeGeo, candyMat); 
+                    type = 'CANE'; 
+                    mesh.scale.setScalar(0.8 + Math.random() * 0.5); 
+                }
+                
+                mainGroup.add(mesh);
+                particleSystem.push(new Particle(mesh, type));
+            }
+
+            const star = new THREE.Mesh(new THREE.OctahedronGeometry(1.2, 0), new THREE.MeshStandardMaterial({ color: 0xffffaa, emissive: 0xffcc00, emissiveIntensity: 1.5 }));
+            star.position.set(0, CONFIG.particles.treeHeight / 2 + 1.2, 0);
+            mainGroup.add(star);
+            mainGroup.add(photoMeshGroup);
+        }
+
+        function createDust() {
+            const mat = new THREE.MeshBasicMaterial({ color: 0xfff0bb, transparent: true, opacity: 0.8 });
+            for (let i = 0; i < CONFIG.particles.dustCount; i++) {
+                const mesh = new THREE.Mesh(new THREE.TetrahedronGeometry(0.08, 0), mat);
+                mainGroup.add(mesh);
+                particleSystem.push(new Particle(mesh, 'DUST', true));
+            }
+        }
+
+        function loadDefaultPhotos() {
+            const loader = new THREE.TextureLoader();
+            initialPhotos.forEach(url => {
+                loader.load(url, (t) => {
+                    t.colorSpace = THREE.SRGBColorSpace;
+                    const group = new THREE.Group();
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.05), new THREE.MeshStandardMaterial({ color: CONFIG.colors.brightGold, metalness: 1.0 }));
+                    const photo = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: t }));
+                    photo.position.z = 0.04;
+                    group.add(frame, photo);
+                    group.scale.setScalar(isMobile ? 0.6 : 0.8);
+                    photoMeshGroup.add(group);
+                    particleSystem.push(new Particle(group, 'PHOTO'));
+                });
+            });
+        }
+
+        async function initMediaPipe() {
+            video = document.getElementById('webcam');
+            try {
+                const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
+                handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                    baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, delegate: "GPU" },
+                    runningMode: "VIDEO", numHands: 2
+                });
+                if (navigator.mediaDevices?.getUserMedia) {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                    video.srcObject = stream;
+                    video.addEventListener("loadeddata", predictWebcam);
+                }
+            } catch (e) { console.warn("Camera failed"); }
+        }
+
+        async function predictWebcam() {
+            if (handLandmarker && video.readyState >= 2) {
+                const result = handLandmarker.detectForVideo(video, performance.now());
+                if (result.landmarks?.length > 0) {
+                    STATE.hand.detected = true;
+                    const lms = result.landmarks;
+                    
+                    STATE.hand.x = (lms[0][9].x - 0.5) * 2; 
+                    STATE.hand.y = (lms[0][9].y - 0.5) * 2;
+
+                    if (lms.length === 2) {
+                        const thumbDist = Math.hypot(lms[0][4].x - lms[1][4].x, lms[0][4].y - lms[1][4].y);
+                        const indexDist = Math.hypot(lms[0][8].x - lms[1][8].x, lms[0][8].y - lms[1][8].y);
+                        
+                        if (thumbDist < 0.12 && indexDist < 0.12) {
+                            STATE.mode = 'HEART';
+                        } else {
+                            detectSingleHandGestures(lms[0]);
+                        }
+                    } else {
+                        detectSingleHandGestures(lms[0]);
+                    }
+                } else {
+                    STATE.hand.detected = false;
+                }
+            }
+            requestAnimationFrame(predictWebcam);
+        }
+
+        function detectSingleHandGestures(lm) {
+            const pinch = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+            const spread = Math.hypot(lm[8].x - lm[0].x, lm[8].y - lm[0].y);
+
+            if (pinch < 0.06) {
+                if (STATE.mode !== 'FOCUS') {
+                    STATE.mode = 'FOCUS';
+                    const photos = particleSystem.filter(p => p.type === 'PHOTO');
+                    if (photos.length) STATE.focusTarget = photos[Math.floor(Math.random() * photos.length)].mesh;
+                }
+            } else if (spread < 0.3) { 
+                STATE.mode = 'TREE'; 
+                STATE.focusTarget = null; 
+            } else if (spread > 0.45) { 
+                STATE.mode = 'SCATTER'; 
+                STATE.focusTarget = null; 
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            if (scanLight) {
+                scanLight.position.x = Math.sin(elapsed * 0.4) * 70; 
+                scanLight.lookAt(0, 0, 0);
+            }
+
+            if (innerLight && spotGold) {
+                const strobe = Math.random() > 0.97 ? 4.5 : 1.0; 
+                const vibration = Math.sin(elapsed * 15) * 0.3 + 1.0; 
+                innerLight.intensity = 3.5 * strobe * vibration;
+                spotGold.intensity = 1500 * (0.85 + Math.random() * 0.3);
+            }
+
+            if (STATE.mode === 'SCATTER' || STATE.mode === 'HEART') {
+                if (STATE.hand.detected) {
+                    STATE.rotation.y += (STATE.hand.x * Math.PI * 0.9 - STATE.rotation.y) * 3.0 * dt;
+                    STATE.rotation.x += (STATE.hand.y * Math.PI * 0.25 - STATE.rotation.x) * 3.0 * dt;
+                } else {
+                    STATE.rotation.y += 0.2 * dt; 
+                }
+            } else if (STATE.mode === 'TREE') {
+                STATE.rotation.y += 0.3 * dt;
+                STATE.rotation.x += (0 - STATE.rotation.x) * 2.0 * dt;
+            } else if (STATE.mode === 'FOCUS') {
+                STATE.rotation.y += 0.05 * dt; 
+            }
+
+            mainGroup.rotation.y = STATE.rotation.y;
+            mainGroup.rotation.x = STATE.rotation.x;
+
+            particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
+            composer.render();
+        }
+
+        window.addEventListener('resize', () => {
+            isMobile = window.innerWidth < 768;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+            particleSystem.forEach(p => p.calculatePositions());
+        });
+
+        init();
+    </script>
+</body>
+
+</html>
